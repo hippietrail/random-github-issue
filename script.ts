@@ -1,5 +1,7 @@
 const REPO_HISTORY_KEY = 'githubRandomIssueRepos';
 const MAX_HISTORY = 5;
+// Build timestamp - update this when compiling: new Date().toISOString()
+const BUILD_TIME = '2026-05-06T23:46:00.000Z';
 
 interface GitHubIssue {
     state: string;
@@ -13,7 +15,11 @@ interface GitHubIssue {
     }>;
     pull_request?: {
         url: string;
+        html_url?: string;
+        merged_at?: string | null;
     };
+    merged?: boolean | null;
+    merged_at?: string | null;
 }
 
 const fetchButton = document.getElementById('fetch-issue') as HTMLButtonElement;
@@ -25,11 +31,20 @@ const prsCount = document.getElementById('prs-count') as HTMLSpanElement;
 const issuesCount = document.getElementById('issues-count') as HTMLSpanElement;
 const openIssuesCount = document.getElementById('open-issues-count') as HTMLSpanElement;
 const staleCount = document.getElementById('stale-count') as HTMLSpanElement;
+const unmergedCount = document.getElementById('unmerged-count') as HTMLSpanElement;
+const testModeBtn = document.getElementById('test-mode') as HTMLButtonElement;
+const buildStatus = document.getElementById('build-status') as HTMLSpanElement;
+const buildTimeElement = document.getElementById('build-time') as HTMLSpanElement;
 
 let entryCount = 0; // Counter to track the number of entries
 let prevIssue = -1;
 let optionKeyHeld = false;
 let allIssuesGlobal: GitHubIssue[] = [];
+const toggleStates = {
+    prs: false,
+    issues: false
+};
+let testModeEnabled = false;
 
 function setLoadingState(isLoading: boolean) {
     const container = document.getElementById('button-container');
@@ -44,9 +59,40 @@ function setLoadingState(isLoading: boolean) {
     }
 }
 
+function updateDiceButtonState() {
+    const hasActiveToggle = toggleStates.prs || toggleStates.issues;
+    fetchButton.disabled = !hasActiveToggle;
+    fetchButton.style.opacity = hasActiveToggle ? '1' : '0.4';
+    fetchButton.style.cursor = hasActiveToggle ? 'pointer' : 'not-allowed';
+}
+
+function handleToggleClick(type: 'prs' | 'issues') {
+    const oldValue = toggleStates[type];
+    toggleStates[type] = !toggleStates[type];
+    const newValue = toggleStates[type];
+    
+    appendOutput(`Toggle ${type}: ${oldValue} -> ${newValue}`, undefined, undefined, true);
+    updateToggleButtonVisual(type);
+    updateDiceButtonState();
+}
+
+function updateToggleButtonVisual(type: 'prs' | 'issues') {
+    const element = type === 'prs' ? prsCount : issuesCount;
+    if (toggleStates[type]) {
+        element.classList.add('active');
+        element.classList.remove('disabled');
+    } else {
+        element.classList.remove('active');
+        element.classList.add('disabled');
+    }
+}
+
 function updateStatusFields(issues: GitHubIssue[]) {
     const total = issues.length;
-    const prs = issues.filter(issue => issue.pull_request).length;
+    const allPrs = issues.filter(issue => issue.pull_request).length;
+    const unmergedPrs = issues.filter(issue => 
+        issue.pull_request && issue.merged === null
+    ).length;
     const allIssues = issues.filter(issue => !issue.pull_request).length;
     const openIssues = issues.filter(issue => !issue.pull_request && issue.state === 'open').length;
     const staleIssues = issues.filter(issue => 
@@ -55,10 +101,14 @@ function updateStatusFields(issues: GitHubIssue[]) {
     ).length;
 
     totalCount.textContent = `Total: ${total}`;
-    prsCount.textContent = `PRs: ${prs}`;
-    issuesCount.textContent = `Issues: ${allIssues}`;
+    prsCount.textContent = `🛠️ PRs: ${allPrs}`;
+    unmergedCount.textContent = `Unmerged: ${unmergedPrs}`;
+    issuesCount.textContent = `⚠️ Issues: ${allIssues}`;
     openIssuesCount.textContent = `Open: ${openIssues}`;
     staleCount.textContent = `Stale: ${staleIssues}`;
+    
+    updateDiceButtonState();
+
     if (staleIssues > 0) {
         const firstStaleIssueColor = issues.find(issue => 
             !issue.pull_request &&
@@ -133,7 +183,10 @@ async function fetchGitHubIssues(repo: string): Promise<GitHubIssue[]> {
     let allIssues: GitHubIssue[] = [];
     let currentPage = 1;
 
-    while (true) {
+    // In test mode, fetch 2 pages to see more data
+    const maxPages = testModeEnabled ? 2 : Number.POSITIVE_INFINITY;
+
+    while (currentPage <= maxPages) {
         appendOutput(`Fetching page ${currentPage}...`, undefined, undefined, true);
         const response = await fetch(url);
         if (!response.ok) {
@@ -174,16 +227,84 @@ async function getRandomIssue(repo: string): Promise<void> {
 
     try {
         const allIssues = await fetchGitHubIssues(repo);
-        const openIssues = allIssues.filter((issue: GitHubIssue) => !issue.pull_request && issue.state === 'open');
-        if (openIssues.length === 0) {
-            appendOutput('No issues found.', undefined, undefined);
+        
+        // Build the pool based on toggle states
+        let candidatePool: GitHubIssue[] = [];
+        
+        if (toggleStates.prs) {
+            appendOutput(`Debug: Processing PR toggle...`, undefined, undefined, true);
+            const allPrs = allIssues.filter(issue => issue.pull_request);
+            const mergedPrs = allPrs.filter(issue => issue.pull_request?.merged_at !== null);
+            const unmergedPrs = allPrs.filter(issue => issue.pull_request?.merged_at === null);
+            appendOutput(`Debug: Found ${allPrs.length} total PRs: ${mergedPrs.length} merged, ${unmergedPrs.length} unmerged`, undefined, undefined, true);
+            
+            // Show all PRs in debug
+            appendOutput(`Debug: All PRs:`, undefined, undefined, true);
+            allPrs.forEach(pr => {
+                const isMerged = pr.pull_request?.merged_at !== null;
+                const status = isMerged ? 'merged' : 'unmerged';
+                const labels = pr.labels.map(l => l.name).join(', ') || 'none';
+                appendOutput(`  🛠️ #${pr.number} [${pr.state}, ${status}] merged_at=${pr.pull_request?.merged_at}`, undefined, undefined, true);
+            });
+            
+            appendOutput(`Filtering: Found ${unmergedPrs.length} unmerged PRs out of ${allPrs.length} total PRs`, undefined, undefined, true);
+            
+            if (unmergedPrs.length > 0) {
+                unmergedPrs.forEach(pr => {
+                    const labels = pr.labels.map(l => l.name).join(', ') || 'none';
+                    appendOutput(`  🛠️ #${pr.number} [${pr.state}] ${labels}`, undefined, undefined, true);
+                });
+            } else {
+                appendOutput(`  ℹ️ All PRs are merged - no selectable PRs available`, undefined, undefined, true);
+            }
+            candidatePool = [...candidatePool, ...unmergedPrs];
+            appendOutput(`Debug: Candidate pool size after PRs: ${candidatePool.length}`, undefined, undefined, true);
+        }
+        
+        if (toggleStates.issues) {
+            appendOutput(`Debug: Processing Issues toggle...`, undefined, undefined, true);
+            const allIssuesOnly = allIssues.filter(issue => !issue.pull_request);
+            const openIssues = allIssuesOnly.filter(issue => issue.state === 'open');
+            const closedIssues = allIssuesOnly.filter(issue => issue.state === 'closed');
+            appendOutput(`Debug: Found ${allIssuesOnly.length} total issues: ${openIssues.length} open, ${closedIssues.length} closed`, undefined, undefined, true);
+            
+            // Show all issues in debug
+            appendOutput(`Debug: All Issues:`, undefined, undefined, true);
+            allIssuesOnly.forEach(issue => {
+                const labels = issue.labels.map(l => l.name).join(', ') || 'none';
+                appendOutput(`  ⚠️ #${issue.number} [${issue.state}] ${labels}`, undefined, undefined, true);
+            });
+            
+            appendOutput(`Filtering: Found ${openIssues.length} open issues`, undefined, undefined, true);
+            
+            if (openIssues.length > 0) {
+                openIssues.forEach(issue => {
+                    const labels = issue.labels.map(l => l.name).join(', ') || 'none';
+                    appendOutput(`  ⚠️ #${issue.number} [${issue.state}] ${labels}`, undefined, undefined, true);
+                });
+            } else {
+                appendOutput(`  ℹ️ All issues are closed - no selectable issues available`, undefined, undefined, true);
+            }
+            candidatePool = [...candidatePool, ...openIssues];
+            appendOutput(`Debug: Candidate pool size after Issues: ${candidatePool.length}`, undefined, undefined, true);
+        }
+        
+        appendOutput(`Debug: Final candidate pool size: ${candidatePool.length}`, undefined, undefined, true);
+        if (candidatePool.length === 0) {
+            appendOutput('No items found for selected type(s).', undefined, undefined);
+            if (optionKeyHeld) {
+                appendOutput(`Debug: PRs toggle: ${toggleStates.prs}, Issues toggle: ${toggleStates.issues}`, undefined, undefined, true);
+                appendOutput('Debug: Make sure at least one toggle button is active (green)', undefined, undefined, true);
+            }
         } else {
             // Try three times in case we chose the same issue twice in a row
             for (let i = 0; i < 3; i++) {
-                const randomIssue = openIssues[Math.floor(Math.random() * openIssues.length)];
-                if (randomIssue.number !== prevIssue) {
-                    appendOutput(randomIssue.title, randomIssue.number, randomIssue.html_url);
-                    prevIssue = randomIssue.number;
+                const randomItem = candidatePool[Math.floor(Math.random() * candidatePool.length)];
+                if (randomItem.number !== prevIssue) {
+                    const emoji = randomItem.pull_request ? '🛠️' : '⚠️';
+                    const titleWithEmoji = `${emoji} ${randomItem.title}`;
+                    appendOutput(titleWithEmoji, randomItem.number, randomItem.html_url);
+                    prevIssue = randomItem.number;
                     break;
                 }
             }
@@ -237,7 +358,83 @@ function updateRepoHistory(history: string[]) {
     }
 }
 
+function updateBuildStatus() {
+    appendOutput('Debug: updateBuildStatus called', undefined, undefined, true);
+    const buildTimeStr = buildTimeElement?.getAttribute('data-build-time');
+    if (!buildTimeStr) {
+        buildStatus.textContent = '🔨 Build time unknown';
+        return;
+    }
+    
+    const buildTime = new Date(buildTimeStr); // Parse UTC timestamp
+    const now = new Date();
+    const nowUTC = new Date(now.toISOString()); // Convert current time to UTC
+    const diffMs = nowUTC.getTime() - buildTime.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMins / 60);
+    const diffDays = Math.floor(diffHours / 24);
+    
+    // Add tooltip with build math
+    const buildMath = `${buildTimeStr} -> ${diffMs}ms -> ${diffMins}min -> ${diffHours}hr -> ${diffDays}day`;
+    buildStatus.setAttribute('title', buildMath);
+    console.log(`Build math: ${buildMath}`);
+    
+    let agoText = '';
+    if (diffMins < 1) {
+        const diffSecs = Math.floor(diffMs / 1000);
+        if (diffSecs < 10) {
+            agoText = 'just now';
+        } else {
+            agoText = `${diffSecs} sec${diffSecs > 1 ? 's' : ''} ago`;
+        }
+    } else if (diffMins < 60) {
+        agoText = `${diffMins} min${diffMins > 1 ? 's' : ''} ago`;
+    } else if (diffHours < 24) {
+        agoText = `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
+    } else {
+        agoText = `${diffDays} day${diffDays > 1 ? 's' : ''} ago`;
+    }
+    
+    buildStatus.textContent = `🔨 Built: ${agoText}`;
+    buildStatus.style.color = diffMins < 5 ? '#4CAF50' : diffMins < 30 ? '#ff9800' : '#f44336';
+}
+
+function handleTestModeToggle() {
+    testModeEnabled = !testModeEnabled;
+    testModeBtn.classList.toggle('active', testModeEnabled);
+    
+    // Update tooltip
+    const tooltip = testModeEnabled ? 
+        'Test mode ON - Single page fetch (2 pages max) to conserve API rate limits' :
+        'Test mode OFF - Full pagination (all pages)';
+    testModeBtn.setAttribute('title', tooltip);
+    
+    appendOutput(`Test mode ${testModeEnabled ? 'enabled' : 'disabled'} - ${testModeEnabled ? 'single page fetch only' : 'full pagination'}`, undefined, undefined, true);
+    
+    // Clear cache when toggling test mode to ensure fresh fetch
+    if (allIssuesGlobal.length > 0) {
+        allIssuesGlobal = [];
+        appendOutput('Cache cleared.', undefined, undefined, true);
+    }
+}
+
 function initialize() {
+    // Test if script is loading
+    appendOutput('Script loaded successfully!', undefined, undefined, false);
+    
+    // Add test mode button event listener
+    if (testModeBtn) {
+        testModeBtn.addEventListener('click', handleTestModeToggle);
+        // Initialize tooltip
+        testModeBtn.setAttribute('title', 'Test mode OFF - Full pagination (all pages)');
+    }
+
+    // Update build status on load
+    updateBuildStatus();
+    
+    // Also update build status every 30 seconds
+    setInterval(updateBuildStatus, 30000);
+    
     if (fetchButton && outputDiv && repoInput) {
         fetchButton.addEventListener('click', handleFetchClick);
     }
@@ -245,6 +442,19 @@ function initialize() {
     if (clearButton && outputDiv) {
         clearButton.addEventListener('click', handleClearClick);
     }
+
+    // Add toggle button event listeners
+    if (prsCount) {
+        prsCount.addEventListener('click', () => handleToggleClick('prs'));
+    }
+    if (issuesCount) {
+        issuesCount.addEventListener('click', () => handleToggleClick('issues'));
+    }
+
+    // Initialize toggle button visual states
+    updateToggleButtonVisual('prs');
+    updateToggleButtonVisual('issues');
+    updateDiceButtonState();
 
     // Option key listeners
     window.addEventListener('keydown', (e) => {

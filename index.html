@@ -14,8 +14,9 @@
         </datalist>
         <span id="status-fields">
             <span id="total-count">Total: 0</span>
-            <span id="prs-count">PRs: 0</span>
-            <span id="issues-count">Issues: 0</span>
+            <span id="prs-count" class="toggle-button" data-type="prs">PRs: 0</span>
+            <span id="unmerged-count">Unmerged: 0</span>
+            <span id="issues-count" class="toggle-button" data-type="issues">Issues: 0</span>
             <span id="open-issues-count">Open: 0</span>
             <span id="stale-count">Stale: 0</span>
         </span>
@@ -25,8 +26,13 @@
         </span>
     </div>
     <div id="terminal">
+        <div id="terminal-header">
+            <button id="test-mode" class="test-mode-btn">🧪</button>
+            <span id="build-status">Build: Unknown</span>
+        </div>
         <div id="output"></div>
     </div>
+    <span id="build-time" data-build-time="2026-05-07T02:59:00.000Z" style="display: none;"></span>
     <script src="dist/script.js"></script>
 </body>
 </html>
