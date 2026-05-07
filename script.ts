@@ -90,8 +90,8 @@ function updateToggleButtonVisual(type: 'prs' | 'issues') {
 function updateStatusFields(issues: GitHubIssue[]) {
     const total = issues.length;
     const allPrs = issues.filter(issue => issue.pull_request).length;
-    const unmergedPrs = issues.filter(issue => 
-        issue.pull_request && issue.merged === null
+    const openUnmergedPrs = issues.filter(issue => 
+        issue.pull_request && issue.pull_request?.merged_at === null && issue.state === 'open'
     ).length;
     const allIssues = issues.filter(issue => !issue.pull_request).length;
     const openIssues = issues.filter(issue => !issue.pull_request && issue.state === 'open').length;
@@ -102,7 +102,7 @@ function updateStatusFields(issues: GitHubIssue[]) {
 
     totalCount.textContent = `Total: ${total}`;
     prsCount.textContent = `🛠️ PRs: ${allPrs}`;
-    unmergedCount.textContent = `Unmerged: ${unmergedPrs}`;
+    unmergedCount.textContent = `Open: ${openUnmergedPrs}`;
     issuesCount.textContent = `⚠️ Issues: ${allIssues}`;
     openIssuesCount.textContent = `Open: ${openIssues}`;
     staleCount.textContent = `Stale: ${staleIssues}`;
@@ -235,29 +235,30 @@ async function getRandomIssue(repo: string): Promise<void> {
             appendOutput(`Debug: Processing PR toggle...`, undefined, undefined, true);
             const allPrs = allIssues.filter(issue => issue.pull_request);
             const mergedPrs = allPrs.filter(issue => issue.pull_request?.merged_at !== null);
-            const unmergedPrs = allPrs.filter(issue => issue.pull_request?.merged_at === null);
-            appendOutput(`Debug: Found ${allPrs.length} total PRs: ${mergedPrs.length} merged, ${unmergedPrs.length} unmerged`, undefined, undefined, true);
+            const openUnmergedPrs = allPrs.filter(issue => issue.pull_request?.merged_at === null && issue.state === 'open');
+            const closedUnmergedPrs = allPrs.filter(issue => issue.pull_request?.merged_at === null && issue.state === 'closed');
+            appendOutput(`Debug: Found ${allPrs.length} total PRs: ${mergedPrs.length} merged, ${openUnmergedPrs.length} open unmerged, ${closedUnmergedPrs.length} closed unmerged`, undefined, undefined, true);
             
             // Show all PRs in debug
             appendOutput(`Debug: All PRs:`, undefined, undefined, true);
-            allPrs.forEach(pr => {
+            allPrs.forEach((pr: GitHubIssue) => {
                 const isMerged = pr.pull_request?.merged_at !== null;
                 const status = isMerged ? 'merged' : 'unmerged';
-                const labels = pr.labels.map(l => l.name).join(', ') || 'none';
+                const labels = pr.labels.map((l: any) => l.name).join(', ') || 'none';
                 appendOutput(`  🛠️ #${pr.number} [${pr.state}, ${status}] merged_at=${pr.pull_request?.merged_at}`, undefined, undefined, true);
             });
             
-            appendOutput(`Filtering: Found ${unmergedPrs.length} unmerged PRs out of ${allPrs.length} total PRs`, undefined, undefined, true);
+            appendOutput(`Filtering: Found ${openUnmergedPrs.length} open unmerged PRs (excluding ${closedUnmergedPrs.length} closed unmerged)`, undefined, undefined, true);
             
-            if (unmergedPrs.length > 0) {
-                unmergedPrs.forEach(pr => {
-                    const labels = pr.labels.map(l => l.name).join(', ') || 'none';
+            if (openUnmergedPrs.length > 0) {
+                openUnmergedPrs.forEach((pr: GitHubIssue) => {
+                    const labels = pr.labels.map((l: any) => l.name).join(', ') || 'none';
                     appendOutput(`  🛠️ #${pr.number} [${pr.state}] ${labels}`, undefined, undefined, true);
                 });
             } else {
-                appendOutput(`  ℹ️ All PRs are merged - no selectable PRs available`, undefined, undefined, true);
+                appendOutput(`  ℹ️ No open unmerged PRs available - all PRs are merged or closed`, undefined, undefined, true);
             }
-            candidatePool = [...candidatePool, ...unmergedPrs];
+            candidatePool = [...candidatePool, ...openUnmergedPrs];
             appendOutput(`Debug: Candidate pool size after PRs: ${candidatePool.length}`, undefined, undefined, true);
         }
         
