@@ -3,20 +3,22 @@
 ![dice GitHub dice](github-logo-with-dice.png)
 
 ## Overview
-A simple web app that lets you fetch random issues from GitHub repositories. Just input a repository owner/name pair, roll the dice, and view issues in haphazard manner.
+A simple web app that lets you fetch random issues and/or PRs from GitHub repositories. Just input a repository owner/name pair, roll the dice, and view issues in haphazard manner.
 
 ## Features
 - Input field for entering the repository in the format `owner/repo`.
-- Fetches random issues and displays them as clickable links.
+- Fetches random issues or PRs and displays them as clickable links.
 - Clear button to reset the output.
+- Test mode to limit the GitHub API use while working on the code to avoid hitting the limit.
 
 ## Misfeatures
-- Doesn't scroll up when the issues fill up the window because that's hard to code and even even the LLMs can't do it!
+- Doesn't let choose only issues with certain labels or PRs by certain contributors.
 
 ## Usage
 1. Enter the repository name in the input field (e.g., `microsoft/TypeScript`).
-2. Click the dice button to fetch a random issue.
-3. Click the clear button to reset the output.
+2. Choose PRs, issues, or both.
+3. Click the dice button to fetch a random issue.
+4. Click the clear button to reset the output.
 
 ## Technologies Misused
 - HTML
