@@ -1,7 +1,7 @@
 const REPO_HISTORY_KEY = 'githubRandomIssueRepos';
 const MAX_HISTORY = 5;
 // Build timestamp - update this when compiling: new Date().toISOString()
-const BUILD_TIME = '2026-05-06T23:46:00.000Z';
+const BUILD_TIME = '2026-05-08T23:21:41.000Z';
 
 interface GitHubIssue {
     state: string;
@@ -20,6 +20,7 @@ interface GitHubIssue {
     };
     merged?: boolean | null;
     merged_at?: string | null;
+    mergeable?: boolean;
 }
 
 const fetchButton = document.getElementById('fetch-issue') as HTMLButtonElement;
@@ -235,8 +236,12 @@ async function getRandomIssue(repo: string): Promise<void> {
             appendOutput(`Debug: Processing PR toggle...`, undefined, undefined, true);
             const allPrs = allIssues.filter(issue => issue.pull_request);
             const mergedPrs = allPrs.filter(issue => issue.pull_request?.merged_at !== null);
-            const openUnmergedPrs = allPrs.filter(issue => issue.pull_request?.merged_at === null && issue.state === 'open');
-            const closedUnmergedPrs = allPrs.filter(issue => issue.pull_request?.merged_at === null && issue.state === 'closed');
+            const openUnmergedPrs = allPrs.filter(issue => 
+                issue.pull_request && issue.pull_request?.merged_at === null && issue.state === 'open'
+            );
+            const closedUnmergedPrs = allPrs.filter(issue => 
+                issue.pull_request?.merged_at === null && issue.state === 'closed' && issue.mergeable !== false
+            );
             appendOutput(`Debug: Found ${allPrs.length} total PRs: ${mergedPrs.length} merged, ${openUnmergedPrs.length} open unmerged, ${closedUnmergedPrs.length} closed unmerged`, undefined, undefined, true);
             
             // Show all PRs in debug
