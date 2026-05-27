@@ -1,7 +1,11 @@
 const REPO_HISTORY_KEY = 'githubRandomIssueRepos';
 const MAX_HISTORY = 5;
+const API_KEY_KEY = 'githubRandomIssueApiKey';
+
+const PR_ICON = "⚒️";//`<svg data-component="Octicon" aria-hidden="true" focusable="false" class="octicon octicon-git-pull-request" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" display="inline-block" overflow="visible" style="vertical-align:text-bottom"><path d="M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z"></path></svg>`;
+const ISSUE_ICON = "⚠️";//`<svg data-component="Octicon" aria-hidden="true" focusable="false" class="octicon octicon-issue-opened" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" display="inline-block" overflow="visible" style="vertical-align:text-bottom"><path d="M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"></path><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z"></path></svg>`;
 // Build timestamp - update this when compiling: new Date().toISOString()
-const BUILD_TIME = '2026-05-08T23:21:41.000Z';
+const BUILD_TIME = '2026-05-27T06:06:06.000Z';
 
 interface GitHubIssue {
     state: string;
@@ -27,6 +31,8 @@ const fetchButton = document.getElementById('fetch-issue') as HTMLButtonElement;
 const clearButton = document.getElementById('clear-output') as HTMLButtonElement;
 const outputDiv = document.getElementById('output') as HTMLDivElement;
 const repoInput = document.getElementById('repo-input') as HTMLInputElement;
+const apiKeyInput = document.getElementById('api-key-input') as HTMLInputElement;
+const clearApiKeyButton = document.getElementById('clear-api-key') as HTMLButtonElement;
 const totalCount = document.getElementById('total-count') as HTMLSpanElement;
 const prsCount = document.getElementById('prs-count') as HTMLSpanElement;
 const issuesCount = document.getElementById('issues-count') as HTMLSpanElement;
@@ -36,16 +42,20 @@ const unmergedCount = document.getElementById('unmerged-count') as HTMLSpanEleme
 const testModeBtn = document.getElementById('test-mode') as HTMLButtonElement;
 const buildStatus = document.getElementById('build-status') as HTMLSpanElement;
 const buildTimeElement = document.getElementById('build-time') as HTMLSpanElement;
+const fetchStatus = document.getElementById('fetch-status') as HTMLSpanElement;
 
 let entryCount = 0; // Counter to track the number of entries
 let prevIssue = -1;
 let optionKeyHeld = false;
+let shiftKeyHeld = false;
 let allIssuesGlobal: GitHubIssue[] = [];
 const toggleStates = {
     prs: false,
     issues: false
 };
 let testModeEnabled = false;
+let lastFetchTime: Date | null = null;
+let currentPageFetched = 0; // Track how many pages have been fetched in test mode
 
 function setLoadingState(isLoading: boolean) {
     const container = document.getElementById('button-container');
@@ -102,9 +112,9 @@ function updateStatusFields(issues: GitHubIssue[]) {
     ).length;
 
     totalCount.textContent = `Total: ${total}`;
-    prsCount.textContent = `🛠️ PRs: ${allPrs}`;
+    prsCount.innerHTML = `${PR_ICON} PRs: ${allPrs}`;
     unmergedCount.textContent = `Open: ${openUnmergedPrs}`;
-    issuesCount.textContent = `⚠️ Issues: ${allIssues}`;
+    issuesCount.innerHTML = `${ISSUE_ICON} Issues: ${allIssues}`;
     openIssuesCount.textContent = `Open: ${openIssues}`;
     staleCount.textContent = `Stale: ${staleIssues}`;
     
@@ -132,6 +142,7 @@ function decodeHTMLEntities(text: string): string {
 
 function appendOutput(title: string, issueNumber?: number, url?: string, debug?: boolean) {
     const newOutput = document.createElement('div');
+    newOutput.textContent = title;
     const link = document.createElement('a');
     
     if (url) {
@@ -142,9 +153,18 @@ function appendOutput(title: string, issueNumber?: number, url?: string, debug?:
     }
     
     const prefix = issueNumber !== undefined ? `#${issueNumber} - ` : '';
-    const decodedTitle = decodeHTMLEntities(title);
-    link.textContent = prefix + decodedTitle;
-    newOutput.appendChild(link);
+    const fullText = prefix + title;
+    
+    if (url) {
+        link.textContent = fullText;
+        newOutput.innerHTML = '';
+        newOutput.appendChild(link);
+    }
+    
+    if (debug) {
+        newOutput.style.color = '#888';
+        newOutput.style.fontSize = '12px';
+    }
     
     // Alternate background colour for every second entry
     if (entryCount % 2 === 1) {
@@ -166,31 +186,67 @@ function appendOutput(title: string, issueNumber?: number, url?: string, debug?:
     outputDiv.scrollTop = outputDiv.scrollHeight;
 }
 
-async function fetchGitHubIssues(repo: string): Promise<GitHubIssue[]> {
+async function fetchGitHubIssues(repo: string, fetchMore: boolean = false): Promise<GitHubIssue[]> {
     appendOutput('fetchGitHubIssues()', undefined, undefined, true)
-    if (allIssuesGlobal.length > 0) {
+    
+    if (fetchMore && !testModeEnabled) {
+        appendOutput('⚠️ Shift+click only works in test mode', undefined, undefined);
+        return allIssuesGlobal;
+    }
+    
+    if (allIssuesGlobal.length > 0 && !fetchMore) {
         appendOutput('Using cached issues.', undefined, undefined, true);
         return allIssuesGlobal;
     }
 
-    appendOutput('Fetching issues...', undefined, undefined, true);
+    if (fetchMore) {
+        const nextPage = currentPageFetched + 1;
+        appendOutput(`Fetching additional page ${nextPage}...`, undefined, undefined);
+    } else {
+        appendOutput('Fetching issues...', undefined, undefined, true);
+    }
     
     let url = new URL('https://api.github.com');
     url.pathname = `/repos/${repo}/issues`;
     url.searchParams.set('per_page', '100');
-    url.searchParams.set('page', '1');
+    url.searchParams.set('page', String(currentPageFetched + 1));
     url.searchParams.set('state', 'all'); // open, closed, or all
 
-    let allIssues: GitHubIssue[] = [];
-    let currentPage = 1;
+    let allIssues = fetchMore ? allIssuesGlobal : [];
+    let currentPage = currentPageFetched + 1;
+    const pageBeingFetched = currentPage; // Track this for consistent reporting
 
-    // In test mode, fetch 2 pages to see more data
-    const maxPages = testModeEnabled ? 2 : Number.POSITIVE_INFINITY;
+    // In test mode, fetch only one page at a time for incremental fetching
+    // For initial fetch: fetch 1 page. For shift+click: fetch 1 more page.
+    const maxPages = testModeEnabled ? currentPageFetched + 1 : Number.POSITIVE_INFINITY;
 
     while (currentPage <= maxPages) {
         appendOutput(`Fetching page ${currentPage}...`, undefined, undefined, true);
-        const response = await fetch(url);
+        
+        // Add API key to headers if provided
+        const headers: Record<string, string> = {};
+        const apiKey = localStorage.getItem(API_KEY_KEY);
+        if (apiKey) {
+            headers['Authorization'] = `token ${apiKey}`;
+            appendOutput('Using API token for authentication', undefined, undefined, true);
+        }
+        
+        const response = await fetch(url, { headers });
         if (!response.ok) {
+            // Check for rate limit error
+            if (response.status === 403) {
+                const rateLimitRemaining = response.headers.get('X-RateLimit-Remaining');
+                const rateLimitReset = response.headers.get('X-RateLimit-Reset');
+                const resetTime = rateLimitReset ? new Date(parseInt(rateLimitReset) * 1000).toLocaleTimeString() : 'unknown';
+                
+                appendOutput(`⚠️ API rate limit reached!`, undefined, undefined);
+                appendOutput(`Rate limit remaining: ${rateLimitRemaining || '0'}`, undefined, undefined);
+                appendOutput(`Rate limit resets at: ${resetTime}`, undefined, undefined);
+                appendOutput(`Continuing with ${allIssues.length} issues already fetched...`, undefined, undefined);
+                
+                // Continue with partial results instead of throwing error
+                break;
+            }
             throw new Error(`Failed to fetch issues (page ${currentPage}): ${response.statusText}`);
         }
 
@@ -213,6 +269,13 @@ async function fetchGitHubIssues(repo: string): Promise<GitHubIssue[]> {
     }
 
     allIssuesGlobal = allIssues;
+    
+    // Update page tracking - always track the last page we fetched
+    currentPageFetched = currentPage;
+    
+    // Update last fetch time
+    lastFetchTime = new Date();
+    updateFetchStatus();
 
     return allIssues;
 }
@@ -250,7 +313,8 @@ async function getRandomIssue(repo: string): Promise<void> {
                 const isMerged = pr.pull_request?.merged_at !== null;
                 const status = isMerged ? 'merged' : 'unmerged';
                 const labels = pr.labels.map((l: any) => l.name).join(', ') || 'none';
-                appendOutput(`  🛠️ #${pr.number} [${pr.state}, ${status}] merged_at=${pr.pull_request?.merged_at}`, undefined, undefined, true);
+                // appendOutput(`  🛠️ #${pr.number} [${pr.state}, ${status}] merged_at=${pr.pull_request?.merged_at}`, undefined, undefined, true);
+                appendOutput(`  ${PR_ICON} #${pr.number} [${pr.state}, ${status}] merged_at=${pr.pull_request?.merged_at}`, undefined, undefined, true);
             });
             
             appendOutput(`Filtering: Found ${openUnmergedPrs.length} open unmerged PRs (excluding ${closedUnmergedPrs.length} closed unmerged)`, undefined, undefined, true);
@@ -258,7 +322,8 @@ async function getRandomIssue(repo: string): Promise<void> {
             if (openUnmergedPrs.length > 0) {
                 openUnmergedPrs.forEach((pr: GitHubIssue) => {
                     const labels = pr.labels.map((l: any) => l.name).join(', ') || 'none';
-                    appendOutput(`  🛠️ #${pr.number} [${pr.state}] ${labels}`, undefined, undefined, true);
+                    // appendOutput(`  🛠️ #${pr.number} [${pr.state}] ${labels}`, undefined, undefined, true);
+                    appendOutput(`  ${PR_ICON} #${pr.number} [${pr.state}] ${labels}`, undefined, undefined, true);
                 });
             } else {
                 appendOutput(`  ℹ️ No open unmerged PRs available - all PRs are merged or closed`, undefined, undefined, true);
@@ -308,6 +373,7 @@ async function getRandomIssue(repo: string): Promise<void> {
                 const randomItem = candidatePool[Math.floor(Math.random() * candidatePool.length)];
                 if (randomItem.number !== prevIssue) {
                     const emoji = randomItem.pull_request ? '🛠️' : '⚠️';
+                    // const emoji = randomItem.pull_request ? PR_ICON : ISSUE_ICON;
                     const titleWithEmoji = `${emoji} ${randomItem.title}`;
                     appendOutput(titleWithEmoji, randomItem.number, randomItem.html_url);
                     prevIssue = randomItem.number;
@@ -337,7 +403,31 @@ function handleFetchClick() {
     if (repo) {
         saveToRepoHistory(repo);
         fetchButton.classList.add('spin');
-        getRandomIssue(repo);
+        
+        // Check if shift+click for incremental fetching
+        if (shiftKeyHeld) {
+            if (testModeEnabled) {
+                const pageToFetch = currentPageFetched + 1;
+                appendOutput('Shift+click: Fetching additional page...', undefined, undefined);
+                fetchButton.classList.add('fetching');
+                fetchButton.disabled = true;
+                fetchGitHubIssues(repo, true).then(() => {
+                    appendOutput(`✅ Fetched page ${pageToFetch} - Total issues: ${allIssuesGlobal.length}`, undefined, undefined);
+                    fetchButton.classList.remove('fetching');
+                    fetchButton.classList.remove('spin');
+                    fetchButton.disabled = false;
+                }).catch(error => {
+                    appendOutput(`Error fetching additional page: ${error}`, undefined, undefined);
+                    fetchButton.classList.remove('fetching');
+                    fetchButton.classList.remove('spin');
+                    fetchButton.disabled = false;
+                });
+            } else {
+                appendOutput('⚠️ Shift+click only works in test mode', undefined, undefined);
+            }
+        } else {
+            getRandomIssue(repo);
+        }
     } else {
         appendOutput('Please enter a repository name.', undefined, undefined);
     }
@@ -362,6 +452,20 @@ function updateRepoHistory(history: string[]) {
             .map(repo => `<option value="${repo}">${repo}</option>`)
             .join('');
     }
+}
+
+function saveApiKey(apiKey: string) {
+    if (apiKey) {
+        localStorage.setItem(API_KEY_KEY, apiKey);
+        appendOutput('API token saved (stored locally)', undefined, undefined, true);
+    } else {
+        localStorage.removeItem(API_KEY_KEY);
+        appendOutput('API token cleared', undefined, undefined, true);
+    }
+}
+
+function loadApiKey(): string | null {
+    return localStorage.getItem(API_KEY_KEY);
 }
 
 function updateBuildStatus() {
@@ -405,21 +509,54 @@ function updateBuildStatus() {
     buildStatus.style.color = diffMins < 5 ? '#4CAF50' : diffMins < 30 ? '#ff9800' : '#f44336';
 }
 
+function updateFetchStatus() {
+    if (!lastFetchTime) {
+        fetchStatus.textContent = '📥 Fetched: Not yet';
+        return;
+    }
+    
+    const now = new Date();
+    const diffMs = now.getTime() - lastFetchTime.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMins / 60);
+    const diffDays = Math.floor(diffHours / 24);
+    
+    let agoText = '';
+    if (diffMins < 1) {
+        const diffSecs = Math.floor(diffMs / 1000);
+        if (diffSecs < 10) {
+            agoText = 'just now';
+        } else {
+            agoText = `${diffSecs} sec${diffSecs > 1 ? 's' : ''} ago`;
+        }
+    } else if (diffMins < 60) {
+        agoText = `${diffMins} min${diffMins > 1 ? 's' : ''} ago`;
+    } else if (diffHours < 24) {
+        agoText = `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
+    } else {
+        agoText = `${diffDays} day${diffDays > 1 ? 's' : ''} ago`;
+    }
+    
+    fetchStatus.textContent = `📥 Fetched: ${agoText}`;
+    fetchStatus.style.color = diffMins < 5 ? '#4CAF50' : diffMins < 30 ? '#ff9800' : '#f44336';
+}
+
 function handleTestModeToggle() {
     testModeEnabled = !testModeEnabled;
     testModeBtn.classList.toggle('active', testModeEnabled);
     
     // Update tooltip
     const tooltip = testModeEnabled ? 
-        'Test mode ON - Single page fetch (2 pages max) to conserve API rate limits' :
+        'Test mode ON - Shift+click to fetch more pages incrementally' :
         'Test mode OFF - Full pagination (all pages)';
     testModeBtn.setAttribute('title', tooltip);
     
-    appendOutput(`Test mode ${testModeEnabled ? 'enabled' : 'disabled'} - ${testModeEnabled ? 'single page fetch only' : 'full pagination'}`, undefined, undefined, true);
+    appendOutput(`Test mode ${testModeEnabled ? 'enabled' : 'disabled'} - ${testModeEnabled ? 'shift+click for incremental fetching' : 'full pagination'}`, undefined, undefined, true);
     
-    // Clear cache when toggling test mode to ensure fresh fetch
+    // Clear cache and reset page counter when toggling test mode
     if (allIssuesGlobal.length > 0) {
         allIssuesGlobal = [];
+        currentPageFetched = 0;
         appendOutput('Cache cleared.', undefined, undefined, true);
     }
 }
@@ -438,8 +575,14 @@ function initialize() {
     // Update build status on load
     updateBuildStatus();
     
-    // Also update build status every 30 seconds
-    setInterval(updateBuildStatus, 30000);
+    // Update fetch status on load
+    updateFetchStatus();
+    
+    // Update statuses every 30 seconds
+    setInterval(() => {
+        updateBuildStatus();
+        updateFetchStatus();
+    }, 30000);
     
     if (fetchButton && outputDiv && repoInput) {
         fetchButton.addEventListener('click', handleFetchClick);
@@ -467,11 +610,17 @@ function initialize() {
         if (e.key === 'Alt' || e.key === 'Option') {
             optionKeyHeld = true;
         }
+        if (e.key === 'Shift') {
+            shiftKeyHeld = true;
+        }
     });
 
     window.addEventListener('keyup', (e) => {
         if (e.key === 'Alt' || e.key === 'Option') {
             optionKeyHeld = false;
+        }
+        if (e.key === 'Shift') {
+            shiftKeyHeld = false;
         }
     });
 
@@ -480,6 +629,28 @@ function initialize() {
             handleFetchClick();
         }
     });
+
+    // API key input event listeners
+    if (apiKeyInput) {
+        // Load saved API key
+        const savedApiKey = loadApiKey();
+        if (savedApiKey) {
+            apiKeyInput.value = savedApiKey;
+        }
+        
+        // Save API key on input change
+        apiKeyInput.addEventListener('input', () => {
+            saveApiKey(apiKeyInput.value);
+        });
+    }
+    
+    // Clear API key button
+    if (clearApiKeyButton) {
+        clearApiKeyButton.addEventListener('click', () => {
+            apiKeyInput.value = '';
+            saveApiKey('');
+        });
+    }
 
     const savedHistory = JSON.parse(localStorage.getItem(REPO_HISTORY_KEY) || '[]');
     updateRepoHistory(savedHistory);

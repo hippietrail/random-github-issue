@@ -12,6 +12,8 @@
         <datalist id="repo-history">
             <!-- Options will be added by JavaScript -->
         </datalist>
+        <!--<input type="password" id="api-key-input" placeholder="GitHub API token (optional)">-->
+        <button id="clear-api-key" title="Clear API token">🔐</button>
         <span id="status-fields">
             <span id="total-count">Total: 0</span>
             <span id="prs-count" class="toggle-button" data-type="prs">PRs: 0</span>
@@ -28,11 +30,14 @@
     <div id="terminal">
         <div id="terminal-header">
             <button id="test-mode" class="test-mode-btn">🧪</button>
-            <span id="build-status">Build: Unknown</span>
+            <div id="terminal-header-right">
+                <span id="build-status">Build: Unknown</span>
+                <span id="fetch-status">Fetched: Not yet</span>
+            </div>
         </div>
         <div id="output"></div>
     </div>
-    <span id="build-time" data-build-time="2026-05-08T23:21:41.000Z" style="display: none;"></span>
+    <span id="build-time" data-build-time="2026-05-27T06:06:06.000Z" style="display: none;"></span>
     <script src="dist/script.js"></script>
 </body>
 </html>

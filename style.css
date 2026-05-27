@@ -13,11 +13,20 @@ body {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 5px 10px;
-    border-bottom: 1px solid #ccc;
-    background-color: #f8f8f8;
+    padding: 8px 12px;
+    background-color: #2d2d2d;
+    color: #f0f0f0;
     font-size: 12px;
-    color: #666;
+}
+
+#terminal-header-right {
+    display: flex;
+    align-items: center;
+}
+
+#build-status, #fetch-status {
+    margin: 0 8px;
+    font-size: 11px;
 }
 
 .test-mode-btn {
@@ -78,17 +87,35 @@ body {
 
 /* 3. Components */
 #repo-input {
-    flex-grow: 1;
-    height: 60px;
-    line-height: 60px;
-    font-size: 18px;
-    padding: 0 15px;
+    flex: 1;
+    padding: 8px;
+    margin-right: 10px;
     border: 1px solid #ccc;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 10px center;
-    background-size: 16px 12px;
-    padding-right: 35px;
+    border-radius: 4px;
+    font-family: monospace;
+}
+
+#api-key-input {
+    padding: 8px;
+    margin-right: 5px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    font-family: monospace;
+    width: 200px;
+}
+
+#clear-api-key {
+    padding: 8px;
+    margin-right: 10px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    background-color: #f0f0f0;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+#clear-api-key:hover {
+    background-color: #e0e0e0;
 }
 
 datalist {
@@ -185,6 +212,16 @@ datalist option:hover {
 .toggle-button.disabled {
     opacity: 0.4;
     cursor: not-allowed;
+}
+
+#fetch-issue:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+#fetch-issue.fetching {
+    background-color: #ff9800;
+    border-color: #ff9800;
 }
 
 #button-container.disabled {
