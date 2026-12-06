@@ -1,16 +1,20 @@
 {
   "compilerOptions": {
     "target": "ES2015",
-    "module": "ES2015",
+    "module": "none",
     "lib": ["ES2015", "DOM"],
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "moduleResolution": "node",
-    "outDir": "./dist",
-    "rootDir": "."
+    "outFile": "./dist/script.js",
+    "rootDir": "./src"
   },
-  "include": ["*.ts"],
-  "exclude": ["node_modules"]
+  "files": [
+    "src/types.ts",
+    "src/storage.ts",
+    "src/ui.ts",
+    "src/api.ts",
+    "src/main.ts"
+  ]
 }
