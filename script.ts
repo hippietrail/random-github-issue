@@ -5,7 +5,7 @@ const API_KEY_KEY = 'githubRandomIssueApiKey';
 const PR_ICON = "⚒️";//`<svg data-component="Octicon" aria-hidden="true" focusable="false" class="octicon octicon-git-pull-request" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" display="inline-block" overflow="visible" style="vertical-align:text-bottom"><path d="M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z"></path></svg>`;
 const ISSUE_ICON = "⚠️";//`<svg data-component="Octicon" aria-hidden="true" focusable="false" class="octicon octicon-issue-opened" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" display="inline-block" overflow="visible" style="vertical-align:text-bottom"><path d="M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"></path><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z"></path></svg>`;
 // Build timestamp - update this when compiling: new Date().toISOString()
-const BUILD_TIME = '2026-05-27T06:06:06.000Z';
+const BUILD_TIME = '2026-12-06T04:25:11.000Z';
 
 interface GitHubIssue {
     state: string;
@@ -57,7 +57,7 @@ let testModeEnabled = false;
 let lastFetchTime: Date | null = null;
 let currentPageFetched = 0; // Track how many pages have been fetched in test mode
 
-function setLoadingState(isLoading: boolean) {
+function setLoadingState(isLoading: boolean): void {
     const container = document.getElementById('button-container');
     const repoInput = document.getElementById('repo-input') as HTMLInputElement;
     
@@ -70,14 +70,14 @@ function setLoadingState(isLoading: boolean) {
     }
 }
 
-function updateDiceButtonState() {
+function updateDiceButtonState(): void {
     const hasActiveToggle = toggleStates.prs || toggleStates.issues;
     fetchButton.disabled = !hasActiveToggle;
     fetchButton.style.opacity = hasActiveToggle ? '1' : '0.4';
     fetchButton.style.cursor = hasActiveToggle ? 'pointer' : 'not-allowed';
 }
 
-function handleToggleClick(type: 'prs' | 'issues') {
+function handleToggleClick(type: 'prs' | 'issues'): void {
     const oldValue = toggleStates[type];
     toggleStates[type] = !toggleStates[type];
     const newValue = toggleStates[type];
@@ -87,7 +87,7 @@ function handleToggleClick(type: 'prs' | 'issues') {
     updateDiceButtonState();
 }
 
-function updateToggleButtonVisual(type: 'prs' | 'issues') {
+function updateToggleButtonVisual(type: 'prs' | 'issues'): void {
     const element = type === 'prs' ? prsCount : issuesCount;
     if (toggleStates[type]) {
         element.classList.add('active');
@@ -98,7 +98,7 @@ function updateToggleButtonVisual(type: 'prs' | 'issues') {
     }
 }
 
-function updateStatusFields(issues: GitHubIssue[]) {
+function updateStatusFields(issues: GitHubIssue[]): void {
     const total = issues.length;
     const allPrs = issues.filter(issue => issue.pull_request).length;
     const openUnmergedPrs = issues.filter(issue => 
@@ -140,7 +140,35 @@ function decodeHTMLEntities(text: string): string {
     return textarea.value;
 }
 
-function appendOutput(title: string, issueNumber?: number, url?: string, debug?: boolean) {
+function formatRelativeTime(pastTime: Date): { text: string; color: string } {
+    const diffMs = new Date().getTime() - pastTime.getTime();
+    const mins = Math.floor(diffMs / 60000);
+    const hours = Math.floor(mins / 60);
+    const days = Math.floor(hours / 24);
+
+    let agoText = '';
+    if (mins < 1) {
+        const secs = Math.floor(diffMs / 1000);
+        agoText = secs < 10 ? 'just now' : `${secs} sec${secs > 1 ? 's' : ''} ago`;
+    } else if (mins < 60) {
+        agoText = `${mins} min${mins > 1 ? 's' : ''} ago`;
+    } else if (hours < 24) {
+        agoText = `${hours} hour${hours > 1 ? 's' : ''} ago`;
+    } else {
+        agoText = `${days} day${days > 1 ? 's' : ''} ago`;
+    }
+
+    const color = mins < 5 ? '#4CAF50' : mins < 30 ? '#ff9800' : '#f44336';
+    return { text: agoText, color };
+}
+
+const storage = {
+    get: (key: string) => localStorage.getItem(key),
+    set: (key: string, value: string) => localStorage.setItem(key, value),
+    remove: (key: string) => localStorage.removeItem(key)
+};
+
+function appendOutput(title: string, issueNumber?: number, url?: string, debug?: boolean): void {
     const newOutput = document.createElement('div');
     newOutput.textContent = title;
     const link = document.createElement('a');
@@ -153,7 +181,8 @@ function appendOutput(title: string, issueNumber?: number, url?: string, debug?:
     }
     
     const prefix = issueNumber !== undefined ? `#${issueNumber} - ` : '';
-    const fullText = prefix + title;
+    const decodedTitle = decodeHTMLEntities(title);
+    const fullText = prefix + decodedTitle;
     
     if (url) {
         link.textContent = fullText;
@@ -398,54 +427,53 @@ async function getRandomIssue(repo: string): Promise<void> {
     }
 }
 
-function handleFetchClick() {
+async function handleFetchClick(): Promise<void> {
     const repo = repoInput.value.trim();
-    if (repo) {
-        saveToRepoHistory(repo);
-        fetchButton.classList.add('spin');
-        
-        // Check if shift+click for incremental fetching
-        if (shiftKeyHeld) {
-            if (testModeEnabled) {
-                const pageToFetch = currentPageFetched + 1;
-                appendOutput('Shift+click: Fetching additional page...', undefined, undefined);
-                fetchButton.classList.add('fetching');
-                fetchButton.disabled = true;
-                fetchGitHubIssues(repo, true).then(() => {
-                    appendOutput(`✅ Fetched page ${pageToFetch} - Total issues: ${allIssuesGlobal.length}`, undefined, undefined);
-                    fetchButton.classList.remove('fetching');
-                    fetchButton.classList.remove('spin');
-                    fetchButton.disabled = false;
-                }).catch(error => {
-                    appendOutput(`Error fetching additional page: ${error}`, undefined, undefined);
-                    fetchButton.classList.remove('fetching');
-                    fetchButton.classList.remove('spin');
-                    fetchButton.disabled = false;
-                });
-            } else {
-                appendOutput('⚠️ Shift+click only works in test mode', undefined, undefined);
-            }
-        } else {
-            getRandomIssue(repo);
+    if (!repo) {
+        appendOutput('Please enter a repository name.', undefined, undefined);
+        return;
+    }
+
+    saveToRepoHistory(repo);
+    fetchButton.classList.add('spin');
+    
+    if (shiftKeyHeld) {
+        if (!testModeEnabled) {
+            appendOutput('⚠️ Shift+click only works in test mode', undefined, undefined);
+            return;
+        }
+
+        const pageToFetch = currentPageFetched + 1;
+        appendOutput('Shift+click: Fetching additional page...', undefined, undefined);
+        fetchButton.classList.add('fetching');
+        fetchButton.disabled = true;
+
+        try {
+            await fetchGitHubIssues(repo, true);
+            appendOutput(`✅ Fetched page ${pageToFetch} - Total issues: ${allIssuesGlobal.length}`, undefined, undefined);
+        } catch (error) {
+            appendOutput(`Error fetching additional page: ${error}`, undefined, undefined);
+        } finally {
+            fetchButton.classList.remove('fetching', 'spin');
+            fetchButton.disabled = false;
         }
     } else {
-        appendOutput('Please enter a repository name.', undefined, undefined);
+        getRandomIssue(repo);
     }
 }
 
-function handleClearClick() {
+function handleClearClick(): void {
     outputDiv.innerHTML = '';
 }
 
-function saveToRepoHistory(repo: string) {
-    let history = JSON.parse(localStorage.getItem(REPO_HISTORY_KEY) || '[]');
-    // Remove if exists and add to beginning
-    history = [repo, ...history.filter((r: string) => r !== repo)].slice(0, MAX_HISTORY);
-    localStorage.setItem(REPO_HISTORY_KEY, JSON.stringify(history));
-    updateRepoHistory(history);
+function saveToRepoHistory(repo: string): void {
+    const history = JSON.parse(storage.get(REPO_HISTORY_KEY) || '[]');
+    const updatedHistory = [repo, ...history.filter((r: string) => r !== repo)].slice(0, MAX_HISTORY);
+    storage.set(REPO_HISTORY_KEY, JSON.stringify(updatedHistory));
+    updateRepoHistory(updatedHistory);
 }
 
-function updateRepoHistory(history: string[]) {
+function updateRepoHistory(history: string[]): void {
     const datalist = document.getElementById('repo-history');
     if (datalist) {
         datalist.innerHTML = history
@@ -454,21 +482,21 @@ function updateRepoHistory(history: string[]) {
     }
 }
 
-function saveApiKey(apiKey: string) {
+function saveApiKey(apiKey: string): void {
     if (apiKey) {
-        localStorage.setItem(API_KEY_KEY, apiKey);
+        storage.set(API_KEY_KEY, apiKey);
         appendOutput('API token saved (stored locally)', undefined, undefined, true);
     } else {
-        localStorage.removeItem(API_KEY_KEY);
+        storage.remove(API_KEY_KEY);
         appendOutput('API token cleared', undefined, undefined, true);
     }
 }
 
 function loadApiKey(): string | null {
-    return localStorage.getItem(API_KEY_KEY);
+    return storage.get(API_KEY_KEY);
 }
 
-function updateBuildStatus() {
+function updateBuildStatus(): void {
     appendOutput('Debug: updateBuildStatus called', undefined, undefined, true);
     const buildTimeStr = buildTimeElement?.getAttribute('data-build-time');
     if (!buildTimeStr) {
@@ -476,72 +504,26 @@ function updateBuildStatus() {
         return;
     }
     
-    const buildTime = new Date(buildTimeStr); // Parse UTC timestamp
-    const now = new Date();
-    const nowUTC = new Date(now.toISOString()); // Convert current time to UTC
-    const diffMs = nowUTC.getTime() - buildTime.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMins / 60);
-    const diffDays = Math.floor(diffHours / 24);
+    const buildTime = new Date(buildTimeStr);
+    const { text, color } = formatRelativeTime(buildTime);
     
-    // Add tooltip with build math
-    const buildMath = `${buildTimeStr} -> ${diffMs}ms -> ${diffMins}min -> ${diffHours}hr -> ${diffDays}day`;
-    buildStatus.setAttribute('title', buildMath);
-    console.log(`Build math: ${buildMath}`);
-    
-    let agoText = '';
-    if (diffMins < 1) {
-        const diffSecs = Math.floor(diffMs / 1000);
-        if (diffSecs < 10) {
-            agoText = 'just now';
-        } else {
-            agoText = `${diffSecs} sec${diffSecs > 1 ? 's' : ''} ago`;
-        }
-    } else if (diffMins < 60) {
-        agoText = `${diffMins} min${diffMins > 1 ? 's' : ''} ago`;
-    } else if (diffHours < 24) {
-        agoText = `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
-    } else {
-        agoText = `${diffDays} day${diffDays > 1 ? 's' : ''} ago`;
-    }
-    
-    buildStatus.textContent = `🔨 Built: ${agoText}`;
-    buildStatus.style.color = diffMins < 5 ? '#4CAF50' : diffMins < 30 ? '#ff9800' : '#f44336';
+    buildStatus.setAttribute('title', `${buildTimeStr} -> processed`);
+    buildStatus.textContent = `🔨 Built: ${text}`;
+    buildStatus.style.color = color;
 }
 
-function updateFetchStatus() {
+function updateFetchStatus(): void {
     if (!lastFetchTime) {
         fetchStatus.textContent = '📥 Fetched: Not yet';
         return;
     }
     
-    const now = new Date();
-    const diffMs = now.getTime() - lastFetchTime.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMins / 60);
-    const diffDays = Math.floor(diffHours / 24);
-    
-    let agoText = '';
-    if (diffMins < 1) {
-        const diffSecs = Math.floor(diffMs / 1000);
-        if (diffSecs < 10) {
-            agoText = 'just now';
-        } else {
-            agoText = `${diffSecs} sec${diffSecs > 1 ? 's' : ''} ago`;
-        }
-    } else if (diffMins < 60) {
-        agoText = `${diffMins} min${diffMins > 1 ? 's' : ''} ago`;
-    } else if (diffHours < 24) {
-        agoText = `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
-    } else {
-        agoText = `${diffDays} day${diffDays > 1 ? 's' : ''} ago`;
-    }
-    
-    fetchStatus.textContent = `📥 Fetched: ${agoText}`;
-    fetchStatus.style.color = diffMins < 5 ? '#4CAF50' : diffMins < 30 ? '#ff9800' : '#f44336';
+    const { text, color } = formatRelativeTime(lastFetchTime);
+    fetchStatus.textContent = `📥 Fetched: ${text}`;
+    fetchStatus.style.color = color;
 }
 
-function handleTestModeToggle() {
+function handleTestModeToggle(): void {
     testModeEnabled = !testModeEnabled;
     testModeBtn.classList.toggle('active', testModeEnabled);
     
@@ -561,7 +543,7 @@ function handleTestModeToggle() {
     }
 }
 
-function initialize() {
+function initialize(): void {
     // Test if script is loading
     appendOutput('Script loaded successfully!', undefined, undefined, false);
     
@@ -592,42 +574,25 @@ function initialize() {
         clearButton.addEventListener('click', handleClearClick);
     }
 
-    // Add toggle button event listeners
-    if (prsCount) {
-        prsCount.addEventListener('click', () => handleToggleClick('prs'));
+    // Add toggle button event listeners - DRY looping over types
+    const toggleTypes: Array<'prs' | 'issues'> = ['prs', 'issues'];
+    for (const type of toggleTypes) {
+        const element = type === 'prs' ? prsCount : issuesCount;
+        element?.addEventListener('click', () => handleToggleClick(type));
+        updateToggleButtonVisual(type);
     }
-    if (issuesCount) {
-        issuesCount.addEventListener('click', () => handleToggleClick('issues'));
-    }
-
-    // Initialize toggle button visual states
-    updateToggleButtonVisual('prs');
-    updateToggleButtonVisual('issues');
     updateDiceButtonState();
 
-    // Option key listeners
-    window.addEventListener('keydown', (e) => {
-        if (e.key === 'Alt' || e.key === 'Option') {
-            optionKeyHeld = true;
-        }
-        if (e.key === 'Shift') {
-            shiftKeyHeld = true;
-        }
-    });
-
-    window.addEventListener('keyup', (e) => {
-        if (e.key === 'Alt' || e.key === 'Option') {
-            optionKeyHeld = false;
-        }
-        if (e.key === 'Shift') {
-            shiftKeyHeld = false;
-        }
-    });
+    // Unified keyboard event handling
+    const handleKeyEvent = (e: KeyboardEvent, isPressed: boolean) => {
+        if (e.key === 'Alt' || e.key === 'Option') optionKeyHeld = isPressed;
+        if (e.key === 'Shift') shiftKeyHeld = isPressed;
+    };
+    window.addEventListener('keydown', (e) => handleKeyEvent(e, true));
+    window.addEventListener('keyup', (e) => handleKeyEvent(e, false));
 
     repoInput?.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-            handleFetchClick();
-        }
+        if (e.key === 'Enter') handleFetchClick();
     });
 
     // API key input event listeners
@@ -652,7 +617,7 @@ function initialize() {
         });
     }
 
-    const savedHistory = JSON.parse(localStorage.getItem(REPO_HISTORY_KEY) || '[]');
+    const savedHistory = JSON.parse(storage.get(REPO_HISTORY_KEY) || '[]');
     updateRepoHistory(savedHistory);
 }
 
