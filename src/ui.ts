@@ -14,6 +14,7 @@ const testModeBtn = document.getElementById('test-mode') as HTMLButtonElement;
 const buildStatus = document.getElementById('build-status') as HTMLSpanElement;
 const buildTimeElement = document.getElementById('build-time') as HTMLSpanElement;
 const fetchStatus = document.getElementById('fetch-status') as HTMLSpanElement;
+const rateLimitStatus = document.getElementById('rate-limit-status') as HTMLSpanElement;
 
 function setLoadingState(isLoading: boolean): void {
     const container = document.getElementById('button-container');
@@ -28,9 +29,28 @@ function setLoadingState(isLoading: boolean): void {
 
 function updateDiceButtonState(): void {
     const hasActiveToggle = appState.toggleStates.prs || appState.toggleStates.issues;
-    fetchButton.disabled = !hasActiveToggle;
-    fetchButton.style.opacity = hasActiveToggle ? '1' : '0.4';
-    fetchButton.style.cursor = hasActiveToggle ? 'pointer' : 'not-allowed';
+    const isLimited = appState.rateLimit.isLimited;
+    const diceSpan = fetchButton.querySelector('.dice');
+
+    if (diceSpan) {
+        diceSpan.textContent = isLimited ? '⏳' : '🎲';
+    }
+
+    fetchButton.disabled = !hasActiveToggle || isLimited;
+    fetchButton.style.opacity = (hasActiveToggle && !isLimited) ? '1' : '0.4';
+    fetchButton.style.cursor = (hasActiveToggle && !isLimited) ? 'pointer' : 'not-allowed';
+
+    if (isLimited) {
+        fetchButton.setAttribute('title', 'Rate limited — waiting for timer to auto-resume');
+    } else if (!hasActiveToggle) {
+        fetchButton.setAttribute('title', 'Enable PRs or Issues first to roll');
+    } else if (appState.testModeEnabled) {
+        fetchButton.setAttribute('title', 'Test mode: Click to roll (fetches 1 page) | Shift+click to fetch next page');
+    } else if (appState.isPartialFetch) {
+        fetchButton.setAttribute('title', 'Click to roll from partial results (will resume fetching once rate limit resets)');
+    } else {
+        fetchButton.setAttribute('title', 'Click to roll a random open issue or PR');
+    }
 }
 
 function updateToggleButtonVisual(type: ToggleType): void {
@@ -141,6 +161,38 @@ function appendOutput(title: string, issueNumber?: number, url?: string, debug?:
     outputDiv.scrollTop = outputDiv.scrollHeight;
 }
 
+function updateRateLimitDisplay(): void {
+    if (!rateLimitStatus) return;
+    const { remaining, limit, resetEpochSec, isLimited, pausedRepo } = appState.rateLimit;
+
+    if (remaining === null && !isLimited) {
+        rateLimitStatus.style.display = 'none';
+        return;
+    }
+
+    rateLimitStatus.style.display = 'inline-block';
+
+    if (isLimited && resetEpochSec) {
+        const secondsLeft = Math.max(0, resetEpochSec - Math.floor(Date.now() / 1000));
+        const mins = Math.floor(secondsLeft / 60);
+        const secs = secondsLeft % 60;
+        const pad2 = (n: number): string => (n < 10 ? `0${n}` : String(n));
+        const formatted = `${pad2(mins)}:${pad2(secs)}`;
+        const resumeNote = pausedRepo ? ' (will auto-resume)' : '';
+        rateLimitStatus.classList.add('rate-limited');
+        rateLimitStatus.textContent = `⏳ Rate limit reset in ${formatted}${resumeNote}`;
+        rateLimitStatus.setAttribute('title', `Resets at ${new Date(resetEpochSec * 1000).toLocaleTimeString()}`);
+    } else {
+        rateLimitStatus.classList.remove('rate-limited');
+        const limitText = limit !== null ? `${remaining}/${limit}` : `${remaining}`;
+        rateLimitStatus.textContent = `⚡ API: ${limitText}`;
+        const resetTitle = resetEpochSec
+            ? `Quota resets at ${new Date(resetEpochSec * 1000).toLocaleTimeString()}`
+            : 'GitHub REST API remaining credits';
+        rateLimitStatus.setAttribute('title', resetTitle);
+    }
+}
+
 function updateBuildStatus(): void {
     appendOutput('Debug: updateBuildStatus called', undefined, undefined, true);
     const buildTimeStr = buildTimeElement?.getAttribute('data-build-time');
@@ -164,6 +216,7 @@ function updateFetchStatus(): void {
     }
 
     const { text, color } = formatRelativeTime(appState.lastFetchTime);
-    fetchStatus.textContent = `📥 Fetched: ${text}`;
+    const partialSuffix = appState.isPartialFetch ? ' (partial)' : '';
+    fetchStatus.textContent = `📥 Fetched: ${text}${partialSuffix}`;
     fetchStatus.style.color = color;
 }

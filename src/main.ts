@@ -21,6 +21,7 @@ async function handleFetchClick(): Promise<void> {
     if (appState.shiftKeyHeld) {
         if (!appState.testModeEnabled) {
             appendOutput('⚠️ Shift+click only works in test mode', undefined, undefined);
+            fetchButton.classList.remove('spin');
             return;
         }
 
@@ -36,7 +37,7 @@ async function handleFetchClick(): Promise<void> {
             appendOutput(`Error fetching additional page: ${error}`, undefined, undefined);
         } finally {
             fetchButton.classList.remove('fetching', 'spin');
-            fetchButton.disabled = false;
+            updateDiceButtonState();
         }
     } else {
         await getRandomIssue(repo);
@@ -63,11 +64,14 @@ function handleTestModeToggle(): void {
         true
     );
 
-    if (appState.allIssuesGlobal.length > 0) {
+    if (appState.allIssuesGlobal.length > 0 || appState.isPartialFetch) {
         appState.allIssuesGlobal = [];
         appState.currentPageFetched = 0;
+        appState.isPartialFetch = false;
+        appState.nextPageUrl = null;
         appendOutput('Cache cleared.', undefined, undefined, true);
     }
+    updateDiceButtonState();
 }
 
 function initialize(): void {
@@ -112,7 +116,7 @@ function initialize(): void {
         if (e.key === 'Enter') handleFetchClick();
     });
 
-    // TODO(auth): Re-enable when auth UI input is restored in index.html
+    // TODO(auth): Wire up compact lock toggle / popover input when auth UI is added.
     if (apiKeyInput) {
         const savedApiKey = loadApiKey();
         if (savedApiKey) apiKeyInput.value = savedApiKey;

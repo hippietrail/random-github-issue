@@ -1,41 +1,141 @@
+const API_HOST = ['api', 'github', 'com'].join('.');
+
+function resetRepoCacheIfNeeded(repo: string): void {
+    if (appState.cachedRepo && appState.cachedRepo !== repo) {
+        appendOutput(`Repo changed (${appState.cachedRepo} -> ${repo}), clearing cache.`, undefined, undefined, true);
+        appState.allIssuesGlobal = [];
+        appState.currentPageFetched = 0;
+        appState.isPartialFetch = false;
+        appState.nextPageUrl = null;
+        appState.prevIssue = -1;
+        clearRateLimitCountdown(false);
+    }
+    appState.cachedRepo = repo;
+}
+
+function syncRateLimitHeaders(headers: Headers): void {
+    const remainingHeader = headers.get('X-RateLimit-Remaining');
+    const limitHeader = headers.get('X-RateLimit-Limit');
+    const resetHeader = headers.get('X-RateLimit-Reset');
+
+    if (remainingHeader !== null) {
+        appState.rateLimit.remaining = parseInt(remainingHeader, 10);
+    }
+    if (limitHeader !== null) {
+        appState.rateLimit.limit = parseInt(limitHeader, 10);
+    }
+    if (resetHeader !== null) {
+        appState.rateLimit.resetEpochSec = parseInt(resetHeader, 10);
+    }
+    updateRateLimitDisplay();
+}
+
+function clearRateLimitCountdown(resetQuotaState: boolean): void {
+    if (appState.rateLimit.countdownIntervalId !== null) {
+        window.clearInterval(appState.rateLimit.countdownIntervalId);
+        appState.rateLimit.countdownIntervalId = null;
+    }
+    appState.rateLimit.isLimited = false;
+    appState.rateLimit.pausedRepo = null;
+    appState.rateLimit.pausedNextUrl = null;
+    if (resetQuotaState) {
+        appState.rateLimit.remaining = null;
+    }
+    updateRateLimitDisplay();
+}
+
+function startRateLimitCountdown(repo: string, failedUrl: string, resetEpochSec: number): void {
+    if (appState.rateLimit.countdownIntervalId !== null) {
+        window.clearInterval(appState.rateLimit.countdownIntervalId);
+    }
+
+    appState.rateLimit.isLimited = true;
+    appState.rateLimit.resetEpochSec = resetEpochSec;
+    appState.rateLimit.pausedRepo = repo;
+    appState.rateLimit.pausedNextUrl = failedUrl;
+    updateRateLimitDisplay();
+
+    appState.rateLimit.countdownIntervalId = window.setInterval(() => {
+        const nowSec = Math.floor(Date.now() / 1000);
+        if (nowSec >= resetEpochSec) {
+            const repoToResume = appState.rateLimit.pausedRepo;
+            clearRateLimitCountdown(true);
+            if (repoToResume && repoInput.value.trim() === repoToResume) {
+                appendOutput(`✅ Rate limit reset! Auto-resuming fetch for ${repoToResume}...`, undefined, undefined);
+                void resumePausedFetch(repoToResume);
+            } else {
+                appendOutput('✅ GitHub API rate limit has reset! You can search again.', undefined, undefined);
+            }
+        } else {
+            updateRateLimitDisplay();
+        }
+    }, 1000);
+}
+
+async function resumePausedFetch(repo: string): Promise<void> {
+    if (appState.toggleStates.prs || appState.toggleStates.issues) {
+        await getRandomIssue(repo);
+    } else {
+        setLoadingState(true);
+        try {
+            await fetchGitHubIssues(repo, false);
+            appendOutput(`✅ Resumed and completed fetch (${appState.allIssuesGlobal.length} total items).`, undefined, undefined);
+        } catch (error) {
+            if (error instanceof Error) {
+                appendOutput(`Error resuming fetch: ${error.message}`, undefined, undefined);
+            }
+        } finally {
+            setLoadingState(false);
+        }
+    }
+}
+
 async function fetchGitHubIssues(repo: string, fetchMore: boolean = false): Promise<GitHubIssue[]> {
     appendOutput('fetchGitHubIssues()', undefined, undefined, true);
+    resetRepoCacheIfNeeded(repo);
 
     if (fetchMore && !appState.testModeEnabled) {
         appendOutput('⚠️ Shift+click only works in test mode', undefined, undefined);
         return appState.allIssuesGlobal;
     }
 
-    if (appState.allIssuesGlobal.length > 0 && !fetchMore) {
+    const canResumePartial = appState.isPartialFetch && appState.nextPageUrl !== null && !appState.rateLimit.isLimited;
+
+    if (appState.allIssuesGlobal.length > 0 && !fetchMore && !canResumePartial) {
         appendOutput('Using cached issues.', undefined, undefined, true);
         return appState.allIssuesGlobal;
     }
 
-    if (fetchMore) {
-        const nextPage = appState.currentPageFetched + 1;
-        appendOutput(`Fetching additional page ${nextPage}...`, undefined, undefined);
+    let url: URL;
+    if (canResumePartial && appState.nextPageUrl) {
+        url = new URL(appState.nextPageUrl);
+        appendOutput(`Resuming fetch from page ${appState.currentPageFetched + 1}...`, undefined, undefined);
+    } else if (fetchMore && appState.nextPageUrl) {
+        url = new URL(appState.nextPageUrl);
+        appendOutput(`Fetching additional page ${appState.currentPageFetched + 1}...`, undefined, undefined);
     } else {
-        appendOutput('Fetching issues...', undefined, undefined, true);
+        url = new URL(`https://${API_HOST}`);
+        url.pathname = `/repos/${repo}/issues`;
+        url.searchParams.set('per_page', '100');
+        url.searchParams.set('page', String(appState.currentPageFetched + 1));
+        url.searchParams.set('state', 'all');
+        if (fetchMore) {
+            appendOutput(`Fetching additional page ${appState.currentPageFetched + 1}...`, undefined, undefined);
+        } else {
+            appendOutput('Fetching issues...', undefined, undefined, true);
+        }
     }
 
-    // let url = new URL('https://github.com');
-    const API_HOST = ['api', 'github', 'com'].join('.');
-    let url = new URL(`https://${API_HOST}`);
-
-    url.pathname = `/repos/${repo}/issues`;
-    url.searchParams.set('per_page', '100');
-    url.searchParams.set('page', String(appState.currentPageFetched + 1));
-    url.searchParams.set('state', 'all');
-
-    let allIssues = fetchMore ? appState.allIssuesGlobal : [];
+    let allIssues = (fetchMore || canResumePartial) ? appState.allIssuesGlobal : [];
     let currentPage = appState.currentPageFetched + 1;
     const maxPages = appState.testModeEnabled ? appState.currentPageFetched + 1 : Number.POSITIVE_INFINITY;
 
     while (currentPage <= maxPages) {
         appendOutput(`Fetching page ${currentPage}...`, undefined, undefined, true);
 
-        // TODO(auth): Attach GitHub PAT here to increase rate limit from 60 to 5,000 req/hr.
-        // Note: Fine-grained PATs ('github_pat_...') prefer 'Bearer', while classic ('ghp_...') accept both.
+        // TODO(auth): Attach a GitHub Personal Access Token here when auth UI is enabled.
+        // Unauthenticated requests get 60 req/hr; authenticated requests get 5,000 req/hr.
+        // Fine-grained PATs ('github_pat_...') use 'Bearer <token>'; classic PATs ('ghp_...') accept 'Bearer' or 'token'.
         const headers: Record<string, string> = {
             'Accept': 'application/vnd.github+json'
         };
@@ -46,16 +146,26 @@ async function fetchGitHubIssues(repo: string, fetchMore: boolean = false): Prom
         }
 
         const response = await fetch(url, { headers });
-        if (!response.ok) {
-            if (response.status === 403) {
-                const rateLimitRemaining = response.headers.get('X-RateLimit-Remaining');
-                const rateLimitReset = response.headers.get('X-RateLimit-Reset');
-                const resetTime = rateLimitReset ? new Date(parseInt(rateLimitReset, 10) * 1000).toLocaleTimeString() : 'unknown';
+        syncRateLimitHeaders(response.headers);
 
-                appendOutput('⚠️ API rate limit reached!', undefined, undefined);
-                appendOutput(`Rate limit remaining: ${rateLimitRemaining || '0'}`, undefined, undefined);
-                appendOutput(`Rate limit resets at: ${resetTime}`, undefined, undefined);
-                appendOutput(`Continuing with ${allIssues.length} issues already fetched...`, undefined, undefined);
+        if (!response.ok) {
+            const rateLimitRemaining = response.headers.get('X-RateLimit-Remaining');
+            const isRateLimited = response.status === 429 || (response.status === 403 && rateLimitRemaining === '0');
+
+            if (isRateLimited) {
+                const rateLimitReset = response.headers.get('X-RateLimit-Reset');
+                const resetEpochSec = rateLimitReset ? parseInt(rateLimitReset, 10) : Math.floor(Date.now() / 1000) + 60;
+                const resetTime = new Date(resetEpochSec * 1000).toLocaleTimeString();
+
+                appState.isPartialFetch = true;
+                appState.nextPageUrl = url.toString();
+                startRateLimitCountdown(repo, url.toString(), resetEpochSec);
+
+                appendOutput(`⚠️ API rate limit reached at page ${currentPage}!`, undefined, undefined);
+                appendOutput(`⏳ Resets at ${resetTime} — countdown started in header (will auto-resume).`, undefined, undefined);
+                if (allIssues.length > 0) {
+                    appendOutput(`Continuing with ${allIssues.length} items already fetched so far...`, undefined, undefined);
+                }
                 break;
             }
             throw new Error(`Failed to fetch issues (page ${currentPage}): ${response.statusText}`);
@@ -64,13 +174,21 @@ async function fetchGitHubIssues(repo: string, fetchMore: boolean = false): Prom
         const issues = await response.json() as GitHubIssue[];
         appendOutput(`Fetched page ${currentPage}, ${issues.length} more issues...`, undefined, undefined, true);
         allIssues = [...allIssues, ...issues];
+        appState.currentPageFetched = currentPage;
         updateStatusFields(allIssues);
 
         const linkHeader = response.headers.get('Link');
         const nextLink = linkHeader?.match(/<(.*)>; rel="next"/)?.[1];
 
         if (!nextLink) {
+            appState.isPartialFetch = false;
+            appState.nextPageUrl = null;
             break;
+        }
+
+        appState.nextPageUrl = nextLink;
+        if (appState.testModeEnabled) {
+            appState.isPartialFetch = true;
         }
 
         appendOutput(`Next link: ${nextLink}...`, undefined, undefined, true);
@@ -79,9 +197,9 @@ async function fetchGitHubIssues(repo: string, fetchMore: boolean = false): Prom
     }
 
     appState.allIssuesGlobal = allIssues;
-    appState.currentPageFetched = currentPage;
     appState.lastFetchTime = new Date();
     updateFetchStatus();
+    updateDiceButtonState();
 
     return allIssues;
 }
@@ -100,9 +218,7 @@ async function getRandomIssue(repo: string): Promise<void> {
         let candidatePool: GitHubIssue[] = [];
 
         if (appState.toggleStates.prs) {
-            appendOutput('Debug: Processing PR toggle...', undefined, undefined, true);
-            const allPrs = allIssues.filter(issue => issue.pull_request);
-            const openUnmergedPrs = allPrs.filter(issue =>
+            const openUnmergedPrs = allIssues.filter(issue =>
                 issue.pull_request && issue.pull_request?.merged_at === null && issue.state === 'open'
             );
             appendOutput(`Filtering: Found ${openUnmergedPrs.length} open unmerged PRs`, undefined, undefined, true);
@@ -110,26 +226,19 @@ async function getRandomIssue(repo: string): Promise<void> {
         }
 
         if (appState.toggleStates.issues) {
-            appendOutput('Debug: Processing Issues toggle...', undefined, undefined, true);
-            const allIssuesOnly = allIssues.filter(issue => !issue.pull_request);
-            const openIssues = allIssuesOnly.filter(issue => issue.state === 'open');
+            const openIssues = allIssues.filter(issue => !issue.pull_request && issue.state === 'open');
             appendOutput(`Filtering: Found ${openIssues.length} open issues`, undefined, undefined, true);
             candidatePool = [...candidatePool, ...openIssues];
         }
 
-        appendOutput(`Debug: Final candidate pool size: ${candidatePool.length}`, undefined, undefined, true);
         if (candidatePool.length === 0) {
             appendOutput('No items found for selected type(s).', undefined, undefined);
-            if (appState.optionKeyHeld) {
-                appendOutput(`Debug: PRs toggle: ${appState.toggleStates.prs}, Issues toggle: ${appState.toggleStates.issues}`, undefined, undefined, true);
-                appendOutput('Debug: Make sure at least one toggle button is active (green)', undefined, undefined, true);
-            }
         } else {
             for (let i = 0; i < 3; i++) {
                 const randomItem = candidatePool[Math.floor(Math.random() * candidatePool.length)];
-                if (randomItem.number !== appState.prevIssue) {
+                if (randomItem.number !== appState.prevIssue || candidatePool.length === 1) {
                     const emoji = randomItem.pull_request ? '🛠️' : '⚠️';
-                    appendOutput(`${emoji} ${randomItem.title}`, randomItem.number, randomItem.html_url);
+                    appendOutput(emoji + ' ' + randomItem.title, randomItem.number, randomItem.html_url);
                     appState.prevIssue = randomItem.number;
                     break;
                 }
@@ -137,13 +246,13 @@ async function getRandomIssue(repo: string): Promise<void> {
         }
     } catch (error) {
         if (error instanceof Error) {
-            appendOutput(`Error fetching issues: ${error.message}`, undefined, undefined);
+            appendOutput('Error fetching issues: ' + error.message, undefined, undefined);
         } else {
             appendOutput('Unknown error occurred.', undefined, undefined);
         }
     } finally {
         setLoadingState(false);
-        fetchButton.disabled = false;
+        updateDiceButtonState();
         setTimeout(() => {
             fetchButton.classList.remove('spin');
         }, 1000);
