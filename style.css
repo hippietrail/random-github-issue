@@ -250,3 +250,22 @@ datalist option:hover {
     transition: transform 1s linear;
     animation: spin 1s linear infinite;
 }
+
+#build-status, #fetch-status, #rate-limit-status {
+    margin: 0 8px;
+    font-size: 11px;
+}
+
+#rate-limit-status {
+    padding: 2px 6px;
+    border-radius: 3px;
+    background-color: #3d3d3d;
+    color: #ffb74d;
+    font-weight: bold;
+}
+
+#rate-limit-status.rate-limited {
+    background-color: #5c2b29;
+    color: #ff8a80;
+    border: 1px solid #e57373;
+}

@@ -9,7 +9,7 @@ const PR_ICON = "⚒️";
 const ISSUE_ICON = "⚠️";
 
 // Build timestamp - updated automatically by build.sh
-const BUILD_TIME = '2026-12-06T05:14:10.000Z';
+const BUILD_TIME = '2026-12-06T10:51:16.000Z';
 
 type ToggleType = 'prs' | 'issues';
 
@@ -35,17 +35,39 @@ interface GitHubIssue {
     mergeable?: boolean;
 }
 
+interface RateLimitState {
+    remaining: number | null;
+    limit: number | null;
+    resetEpochSec: number | null;
+    isLimited: boolean;
+    pausedRepo: string | null;
+    pausedNextUrl: string | null;
+    countdownIntervalId: number | null;
+}
+
 var appState = {
     entryCount: 0,
     prevIssue: -1,
     optionKeyHeld: false,
     shiftKeyHeld: false,
+    cachedRepo: '',
     allIssuesGlobal: [] as GitHubIssue[],
+    isPartialFetch: false,
+    nextPageUrl: null as string | null,
     toggleStates: {
         prs: false,
         issues: false
     },
     testModeEnabled: false,
     lastFetchTime: null as Date | null,
-    currentPageFetched: 0
+    currentPageFetched: 0,
+    rateLimit: {
+        remaining: null,
+        limit: null,
+        resetEpochSec: null,
+        isLimited: false,
+        pausedRepo: null,
+        pausedNextUrl: null,
+        countdownIntervalId: null
+    } as RateLimitState
 };
